@@ -6,7 +6,9 @@ Layout:
   errors.py             exceptions raised by this package
   incoming_messages.py  messages received from the TIE
   orders.py             patient, sample, test request from an order
+  analyses.py           repeats, reanalysis, sequencing run
   reidentification.py   single-hit lookup from result back to patient
+  outgoing_messages.py  messages sent to the TIE
 
 Every function takes an open connection as its first argument:
 
