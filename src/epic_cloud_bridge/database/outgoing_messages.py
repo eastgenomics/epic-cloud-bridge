@@ -78,3 +78,20 @@ def get_outgoing_message(
     if outgoing_message is None:
         raise LookupError(f"no outgoing message {outgoing_message_id}")
     return outgoing_message
+
+
+def find_result_messages_for_analysis(
+    connection: sqlite3.Connection, analysis_id: int
+) -> list[dict]:
+    """ORU^R01 messages already recorded for an analysis, oldest first."""
+    result_message_rows = connection.execute(
+        """
+        SELECT * FROM outgoing_message
+        WHERE analysis_id = ? AND message_type = 'ORU^R01'
+        ORDER BY outgoing_message_id
+        """,
+        (analysis_id,),
+    ).fetchall()
+    return [
+        dict(result_message_row) for result_message_row in result_message_rows
+    ]

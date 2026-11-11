@@ -3,6 +3,7 @@ import sqlite3
 import pytest
 
 from epic_cloud_bridge.database.outgoing_messages import (
+    find_result_messages_for_analysis,
     get_outgoing_message,
     record_delivery_attempt,
     record_outgoing_message,
@@ -85,3 +86,27 @@ def test_duplicate_outgoing_control_id_is_rejected(connection):
             connection, control_id="45741", message_type="ORU^R01",
             raw_message="second",
         )
+
+
+def test_result_messages_are_found_by_analysis(connection):
+    _, current_order = receive_and_register(connection)
+    analysis_id = current_order["analysis_id"]
+    assert find_result_messages_for_analysis(connection, analysis_id) == []
+
+    for control_id, message_type in (
+        ("first-result", "ORU^R01"),
+        ("an-ack", "ACK"),
+        ("second-result", "ORU^R01"),
+    ):
+        record_outgoing_message(
+            connection,
+            control_id=control_id,
+            message_type=message_type,
+            raw_message="MSH|...",
+            analysis_id=analysis_id,
+        )
+
+    result_messages = find_result_messages_for_analysis(connection, analysis_id)
+    assert [
+        result_message["control_id"] for result_message in result_messages
+    ] == ["first-result", "second-result"]
