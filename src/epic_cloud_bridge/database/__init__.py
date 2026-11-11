@@ -4,13 +4,21 @@ Layout:
   schema.sql            tables, indexes and history-protection triggers
   connection.py         open_database(), schema creation and version check
   errors.py             exceptions raised by this package
+  incoming_messages.py  messages received from the TIE
+  orders.py             patient, sample, test request from an order
+  reidentification.py   single-hit lookup from result back to patient
 
-Open the database with:
+Every function takes an open connection as its first argument:
 
     from epic_cloud_bridge.database import open_database
+    from epic_cloud_bridge.database.incoming_messages import (
+        record_incoming_message,
+    )
+    from epic_cloud_bridge.database.orders import register_order
 
     with open_database("results.sqlite") as connection:
-        ...
+        incoming_message = record_incoming_message(connection, raw_message)
+        register_order(connection, incoming_message["incoming_message_id"])
 """
 
 from .connection import SCHEMA_VERSION, open_database

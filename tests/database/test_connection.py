@@ -8,6 +8,8 @@ from epic_cloud_bridge.database import (
     SchemaVersionMismatch,
     open_database,
 )
+from epic_cloud_bridge.database.reidentification import find_current_order
+from sample_data import SPECIMEN_NUMBER, TEST_CODE, receive_and_register
 
 EXPECTED_TABLES = {
     "patient",
@@ -37,6 +39,17 @@ def test_foreign_keys_are_enforced(connection):
         "PRAGMA foreign_keys"
     ).fetchone()[0]
     assert foreign_keys_enabled == 1
+
+
+def test_data_survives_reopening_the_database(tmp_path):
+    database_path = tmp_path / "results.sqlite"
+    with open_database(database_path) as first_connection:
+        receive_and_register(first_connection)
+    with open_database(database_path) as second_connection:
+        found_order = find_current_order(
+            second_connection, SPECIMEN_NUMBER, TEST_CODE
+        )
+        assert found_order["family_name"] == "NMD"
 
 
 def set_schema_version(database_path, schema_version):
