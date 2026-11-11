@@ -1,14 +1,14 @@
 """Fields of an Epic order message that the results database stores.
 
-Kept on the HL7 side (next to the pseudonymiser) so the database code
-never needs to know HL7 field positions.
+Kept in the hl7 package so the database code never needs to know HL7
+field positions.
 """
 
 import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from .hl7parse import Message
+from .parser import Message
 
 # The test code is the R-code from the genomic test directory, e.g.
 # "R134.1". Epic sends it in an NTE segment labelled as below:

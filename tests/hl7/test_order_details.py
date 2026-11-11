@@ -2,15 +2,15 @@ import pathlib
 
 import pytest
 
-from epic_cloud_bridge.hl7parse import parse
-from epic_cloud_bridge.order_details import (
+from epic_cloud_bridge.hl7.order_details import (
     extract_order_details,
     get_test_code,
     hl7_date_to_iso,
 )
+from epic_cloud_bridge.hl7.parser import parse
 
 ORDER_MESSAGE = (
-    pathlib.Path(__file__).parents[1].joinpath("order_message.txt").read_text()
+    pathlib.Path(__file__).parents[2].joinpath("order_message.txt").read_text()
 )
 
 

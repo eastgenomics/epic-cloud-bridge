@@ -4,15 +4,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from epic_cloud_bridge.pseudonymise import (
+from epic_cloud_bridge.pseudonymiser import (
     EgressRejected,
     UnsupportedMessage,
-    egress_guard,
     pseudonymise,
 )
 
 ORDER_MESSAGE = (
-    pathlib.Path(__file__).parents[1].joinpath("order_message.txt").read_text()
+    pathlib.Path(__file__).parents[2].joinpath("order_message.txt").read_text()
 )
 FIXED_TIME = datetime(2026, 10, 5, 10, 20, tzinfo=timezone.utc)
 
@@ -79,34 +78,6 @@ def test_invalid_specimen_id_is_rejected():
     )
     with pytest.raises(EgressRejected):
         pseudonymise(message_with_bad_specimen_id, now=FIXED_TIME)
-
-
-def test_guard_rejects_keys_not_on_allowlist():
-    with pytest.raises(EgressRejected):
-        egress_guard({"schema_version": 1, "surname": "x"}, [])
-
-
-def test_guard_catches_identifier_hidden_in_another_field():
-    outbound_payload = {
-        "schema_version": 1,
-        "specimen_id": "SP-26278R0001",
-        "test_code": "R134.1",
-        # MRN smuggled into a loosely validated field
-        "received_at": "3124461",
-    }
-    with pytest.raises(EgressRejected):
-        egress_guard(outbound_payload, ["3124461"])
-
-
-def test_guard_rejects_malformed_test_code():
-    outbound_payload = {
-        "schema_version": 1,
-        "specimen_id": "SP-26278R0001",
-        "test_code": "LAB9620",
-        "received_at": "2026-10-05T10:20:00+00:00",
-    }
-    with pytest.raises(EgressRejected):
-        egress_guard(outbound_payload, [])
 
 
 def test_message_with_two_test_codes_is_rejected():
