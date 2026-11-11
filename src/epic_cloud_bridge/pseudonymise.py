@@ -12,8 +12,8 @@ HL7 segments used:
   MSH - message header (message type, control ID)
   PID - patient identification (MRN, name, date of birth)
   ORC - common order (order control code, placer order ID, specimen ID)
-  OBR - observation request (filler order ID, test code)
-  NTE - notes and comments (clinical indication)
+  OBR - observation request (filler order ID)
+  NTE - notes and comments (test code, e.g. R134.1)
 """
 
 import json
@@ -21,14 +21,12 @@ import re
 from datetime import datetime, timezone
 
 from .hl7parse import Message, parse
+from .order_details import TEST_CODE_PATTERN, get_test_code
 
 ACCEPTED_MESSAGE_TYPES = {("ORM", "O01"), ("OML", "O21")}
 ACCEPTED_ORDER_CONTROL_CODES = {"NW"}  # v1: new orders only
 
 SPECIMEN_ID_PATTERN = re.compile(r"^SP-\d{5}R\d{4}$")
-TEST_CODE_PATTERN = re.compile(r"^LAB\d+$")
-CLINICAL_INDICATION_PATTERN = re.compile(r"^R\d{1,4}(\.\d+)?$")
-CLINICAL_INDICATION_NOTE_LABEL = "Variant Interface Information"
 
 # Minimum length for an identifying value to be checked for in the
 # outbound JSON; shorter values would match by coincidence.
@@ -39,10 +37,7 @@ MINIMUM_IDENTIFIER_LENGTH = 3
 OUTBOUND_ALLOWLIST = {
     "schema_version": lambda value: value == 1,
     "specimen_id": lambda value: bool(SPECIMEN_ID_PATTERN.match(value)),
-    "test_code": lambda value: bool(TEST_CODE_PATTERN.match(value)),
-    "clinical_indication": lambda value: (
-        value is None or bool(CLINICAL_INDICATION_PATTERN.match(value))
-    ),
+    "test_code": lambda value: bool(TEST_CODE_PATTERN.fullmatch(value)),
     "received_at": lambda value: isinstance(value, str),
 }
 
@@ -53,21 +48,6 @@ class EgressRejected(Exception):
 
 class UnsupportedMessage(Exception):
     pass
-
-
-def get_clinical_indication(message: Message) -> str | None:
-    """R-code from the labelled NTE only; free-text NTEs are ignored."""
-    clinical_indications = [
-        message.get_value(note_segment, 3, 2)
-        for note_segment in message.all_segments("NTE")
-        if message.get_value(note_segment, 3, 1)
-        == CLINICAL_INDICATION_NOTE_LABEL
-    ]
-    if len(clinical_indications) > 1:
-        raise UnsupportedMessage("multiple clinical indications in NTE")
-    if not clinical_indications or not clinical_indications[0]:
-        return None
-    return clinical_indications[0]
 
 
 def get_identifying_values(message: Message) -> list[str]:
@@ -134,6 +114,11 @@ def pseudonymise(
     if order_control_code not in ACCEPTED_ORDER_CONTROL_CODES:
         raise UnsupportedMessage(f"order control {order_control_code}")
 
+    try:
+        test_code = get_test_code(message)
+    except ValueError as test_code_error:
+        raise UnsupportedMessage(str(test_code_error)) from test_code_error
+
     specimen_id = message.get_value(common_order_segment, 4, 1)
     received_at = (now or datetime.now(timezone.utc)).isoformat(
         timespec="seconds"
@@ -142,8 +127,7 @@ def pseudonymise(
     outbound_payload = {
         "schema_version": 1,
         "specimen_id": specimen_id,
-        "test_code": message.get_value(observation_request_segment, 4, 1),
-        "clinical_indication": get_clinical_indication(message),
+        "test_code": test_code,
         "received_at": received_at,
     }
     outbound_json = egress_guard(

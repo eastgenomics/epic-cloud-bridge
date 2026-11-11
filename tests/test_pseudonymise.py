@@ -22,8 +22,7 @@ def test_outbound_json_is_allowlisted_and_free_of_identifiers():
     assert json.loads(outbound_json) == {
         "schema_version": 1,
         "specimen_id": "SP-26278R0001",
-        "test_code": "LAB9620",
-        "clinical_indication": "R134.1",
+        "test_code": "R134.1",
         "received_at": "2026-10-05T10:20:00+00:00",
     }
     identifiers_that_must_not_leave = (
@@ -32,6 +31,7 @@ def test_outbound_json_is_allowlisted_and_free_of_identifiers():
         "20260915",  # date of birth
         "100080162",  # Beaker filler order ID
         "742725",  # Epic placer order ID
+        "LAB9620",  # Beaker procedure code, no longer used
     )
     for identifier in identifiers_that_must_not_leave:
         assert identifier not in outbound_json
@@ -60,6 +60,11 @@ def test_accepts_carriage_return_or_line_feed_segment_endings():
     [
         ("ORM^O01", "ADT^A01"),  # wrong message type
         ("ORC|NW|", "ORC|CA|"),  # cancellation not in v1
+        ("Variant Interface Information^R134.1", "Some free text"),  # no code
+        ("^R134.1", "^R134"),  # no digit after the dot
+        ("^R134.1", "^R134.12"),  # two digits after the dot
+        ("^R134.1", "^r134.1"),  # lower case
+        ("^R134.1", "^PENGUIN"),  # not a code at all
     ],
 )
 def test_unsupported_messages_are_rejected(original_text, replacement_text):
@@ -85,13 +90,32 @@ def test_guard_catches_identifier_hidden_in_another_field():
     outbound_payload = {
         "schema_version": 1,
         "specimen_id": "SP-26278R0001",
-        "test_code": "LAB9620",
-        "clinical_indication": None,
+        "test_code": "R134.1",
         # MRN smuggled into a loosely validated field
         "received_at": "3124461",
     }
     with pytest.raises(EgressRejected):
         egress_guard(outbound_payload, ["3124461"])
+
+
+def test_guard_rejects_malformed_test_code():
+    outbound_payload = {
+        "schema_version": 1,
+        "specimen_id": "SP-26278R0001",
+        "test_code": "LAB9620",
+        "received_at": "2026-10-05T10:20:00+00:00",
+    }
+    with pytest.raises(EgressRejected):
+        egress_guard(outbound_payload, [])
+
+
+def test_message_with_two_test_codes_is_rejected():
+    note_line = "NTE|1||Variant Interface Information^R134.1"
+    message_with_two_test_codes = ORDER_MESSAGE.replace(
+        note_line, note_line + "\nNTE|2||Variant Interface Information^R135.1"
+    )
+    with pytest.raises(UnsupportedMessage):
+        pseudonymise(message_with_two_test_codes, now=FIXED_TIME)
 
 
 def test_message_without_patient_segment_is_rejected():
