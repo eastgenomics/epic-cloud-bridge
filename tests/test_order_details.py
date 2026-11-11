@@ -37,7 +37,7 @@ def test_missing_required_field_is_rejected():
 
 
 @pytest.mark.parametrize(
-    "test_code", ["R134.1", "R1.0", "R12345.9"]
+    "test_code", ["R134.1", "R1.0", "R12345.9", "R134.12"]
 )
 def test_valid_test_codes_are_accepted(test_code):
     order_with_test_code = ORDER_MESSAGE.replace("^R134.1", f"^{test_code}")
@@ -48,7 +48,7 @@ def test_valid_test_codes_are_accepted(test_code):
     "replacement_note",
     [
         "Variant Interface Information^R134",  # no digit after the dot
-        "Variant Interface Information^R134.12",  # two digits after the dot
+        "Variant Interface Information^R134.1a",  # letter after the digits
         "Variant Interface Information^R.1",  # no digits before the dot
         "Variant Interface Information^",  # empty
         "Variant Interface Information^LAB9620",  # Beaker procedure code

@@ -62,7 +62,7 @@ def test_accepts_carriage_return_or_line_feed_segment_endings():
         ("ORC|NW|", "ORC|CA|"),  # cancellation not in v1
         ("Variant Interface Information^R134.1", "Some free text"),  # no code
         ("^R134.1", "^R134"),  # no digit after the dot
-        ("^R134.1", "^R134.12"),  # two digits after the dot
+        ("^R134.1", "^R134.1a"),  # letter after the digits
         ("^R134.1", "^r134.1"),  # lower case
         ("^R134.1", "^PENGUIN"),  # not a code at all
     ],

@@ -13,7 +13,7 @@ from .hl7parse import Message
 # The test code is the R-code from the genomic test directory, e.g.
 # "R134.1". Epic sends it in an NTE segment labelled as below:
 #   NTE|1||Variant Interface Information^R134.1
-TEST_CODE_PATTERN = re.compile(r"R[0-9]+\.[0-9]")
+TEST_CODE_PATTERN = re.compile(r"R[0-9]+\.[0-9]+")
 TEST_CODE_NOTE_LABEL = "Variant Interface Information"
 
 REQUIRED_ORDER_FIELDS = (
@@ -53,7 +53,7 @@ def get_test_code(message: Message) -> str:
     """The R-code test code from the labelled NTE segment.
 
     Free-text NTE segments are ignored. Raises ValueError if there is no
-    labelled NTE, more than one, or its code is not in R<digits>.<digit>
+    labelled NTE, more than one, or its code is not in R<digits>.<digits>
     format (e.g. "R134.1").
     """
     test_codes = [
@@ -69,7 +69,7 @@ def get_test_code(message: Message) -> str:
     test_code = test_codes[0]
     if not TEST_CODE_PATTERN.fullmatch(test_code):
         # don't echo the value: free text could hold anything
-        raise ValueError("test code is not in R<digits>.<digit> format")
+        raise ValueError("test code is not in R<digits>.<digits> format")
     return test_code
 
 
