@@ -6,11 +6,11 @@
       -> register order                          (patient, sample, request)
       -- cloud side simulated: a result comes back carrying only the
          pseudonymised identifiers from the outbound JSON --
-      -> re-identify from specimen + test        (single-hit lookup)
-      -> record the ORU^R01 sent to the TIE and its ACK
+      -> deanonymise: re-identify from specimen + test (single-hit
+         lookup) and compose the ORU^R01 from the stored order
+      -> record the send to the TIE and its ACK
 
-The result composer does not exist yet, so the ORU^R01 text is a
-placeholder built from the stored order segments.
+MLLP sending is not built yet, so the send and ACK are simulated.
 """
 
 import json
@@ -20,7 +20,6 @@ from datetime import datetime, timezone
 import pytest
 
 from epic_cloud_bridge.database import open_database
-from epic_cloud_bridge.database.analyses import set_analysis_run
 from epic_cloud_bridge.database.incoming_messages import (
     get_incoming_message,
     record_incoming_message,
@@ -30,15 +29,17 @@ from epic_cloud_bridge.database.orders import register_order
 from epic_cloud_bridge.database.outgoing_messages import (
     get_outgoing_message,
     record_delivery_attempt,
-    record_outgoing_message,
 )
 from epic_cloud_bridge.database.reidentification import find_current_order
+from epic_cloud_bridge.deanonymiser import deanonymise
+from epic_cloud_bridge.hl7.parser import parse
 from epic_cloud_bridge.pseudonymiser import pseudonymise
 
 ORDER_MESSAGE = (
     pathlib.Path(__file__).parents[1].joinpath("order_message.txt").read_text()
 )
 RECEIVED_TIME = datetime(2026, 10, 5, 10, 20, tzinfo=timezone.utc)
+RESULT_TIME = datetime(2026, 10, 5, 10, 37, 44, tzinfo=timezone.utc)
 RUN_ID = "260126_A01303_0697_AHJF7LDRX7"
 
 PATIENT_IDENTIFIERS = ("3124461", "NMD", "PENGUIN", "20260915")
@@ -90,57 +91,60 @@ def test_order_round_trip_from_epic_to_cloud_and_back(connection):
     # 5. Cloud side (simulated): sample sequenced on a run, result released.
     #    The result carries only what was in the outbound JSON.
     result_from_cloud = {
+        "schema_version": 1,
         "specimen_id": outbound_payload["specimen_id"],
         "test_code": outbound_payload["test_code"],
         "run_id": RUN_ID,
+        "result_status": "F",
         "result_summary": "Genetic diagnosis not identified",
+        "result": "No pathogenic variants were detected.",
+        "implications": "This result does not exclude a genetic diagnosis.",
+        "test_methodology": "Targeted sequencing by NGS.",
     }
-    order_before_run = find_current_order(
-        connection,
-        result_from_cloud["specimen_id"],
-        result_from_cloud["test_code"],
-    )
-    set_analysis_run(connection, order_before_run["analysis_id"], RUN_ID)
+    for patient_identifier in PATIENT_IDENTIFIERS:
+        assert patient_identifier not in json.dumps(result_from_cloud)
 
-    # 6. Re-identify from the pseudonymised identifiers alone
-    reidentified_order = find_current_order(
-        connection,
-        result_from_cloud["specimen_id"],
-        result_from_cloud["test_code"],
-        run_id=result_from_cloud["run_id"],
+    # 6. Deanonymise: re-identify and compose the ORU^R01 for Epic
+    outgoing_message = deanonymise(
+        connection, json.dumps(result_from_cloud), composed_at=RESULT_TIME
     )
-    assert reidentified_order["family_name"] == "NMD"
-    assert reidentified_order["given_name"] == "PENGUIN"
-    assert reidentified_order["date_of_birth"] == "2026-09-15"
-    assert reidentified_order["filler_order_number"] == "100080162"
-    assert reidentified_order["placer_order_number"] == "742725"
-    assert reidentified_order["run_id"] == RUN_ID
-    assert reidentified_order["created_from_message_id"] == (
+    reidentified_order = find_current_order(
+        connection, "SP-26278R0001", "R134.1", run_id=RUN_ID
+    )
+    assert outgoing_message["analysis_id"] == reidentified_order["analysis_id"]
+    assert outgoing_message["in_response_to_id"] == (
         incoming_message["incoming_message_id"]
     )
 
-    # 7. Result sent back to Epic and acknowledged
-    placeholder_result_message = (
-        "MSH|^~\\&|Genomics|218|Epic|Results|20261005103744||ORU^R01|45741|T|2.5.1\r"
-        f"OBX|1|ST|5067^GLH RESULT SUMMARY||{result_from_cloud['result_summary']}"
+    result_message = parse(outgoing_message["raw_message"])
+    patient_segment = result_message.single_segment("PID")
+    common_order_segment = result_message.single_segment("ORC")
+    observation_request_segment = result_message.single_segment("OBR")
+    assert result_message.get_value(patient_segment, 3, 1) == "3124461"
+    assert result_message.get_value(patient_segment, 5, 1) == "NMD"
+    assert result_message.get_value(patient_segment, 5, 2) == "PENGUIN"
+    assert result_message.get_value(patient_segment, 7) == "20260915"
+    assert result_message.get_value(common_order_segment, 1) == "RE"
+    assert result_message.get_value(common_order_segment, 2, 1) == "742725"
+    assert (
+        result_message.get_value(observation_request_segment, 3, 1)
+        == "100080162"
     )
-    outgoing_message_id = record_outgoing_message(
-        connection,
-        control_id="45741",
-        message_type="ORU^R01",
-        raw_message=placeholder_result_message,
-        test_request_id=reidentified_order["test_request_id"],
-        analysis_id=reidentified_order["analysis_id"],
-        in_response_to_id=incoming_message["incoming_message_id"],
-        result_status="F",
+    first_observation = result_message.all_segments("OBX")[0]
+    assert result_message.get_value(first_observation, 5) == (
+        "Genetic diagnosis not identified"
     )
-    record_delivery_attempt(connection, outgoing_message_id, "sent", "AA")
 
-    outgoing_message = get_outgoing_message(connection, outgoing_message_id)
-    assert outgoing_message["status"] == "sent"
-    assert outgoing_message["attempts"] == 1
-    assert outgoing_message["analysis_id"] == reidentified_order["analysis_id"]
-
+    # 7. Result sent to the TIE and acknowledged (MLLP simulated)
+    record_delivery_attempt(
+        connection, outgoing_message["outgoing_message_id"], "sent", "AA"
+    )
+    sent_message = get_outgoing_message(
+        connection, outgoing_message["outgoing_message_id"]
+    )
+    assert sent_message["status"] == "sent"
+    assert sent_message["attempts"] == 1
+    assert sent_message["ack_code"] == "AA"
 
 def test_resent_order_is_harmless(connection):
     receive_order(connection, ORDER_MESSAGE)
