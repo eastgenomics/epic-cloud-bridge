@@ -5,10 +5,13 @@ index in schema.sql). Starting a new one marks the old one as not
 current and points back to it through supersedes_id.
 """
 
+import logging
 import sqlite3
 
 from .connection import fetch_one
 from .errors import OrderNotFound
+
+logger = logging.getLogger(__name__)
 
 
 def start_new_analysis(
@@ -43,7 +46,7 @@ def start_new_analysis(
             "UPDATE analysis SET is_current = 0 WHERE analysis_id = ?",
             (current_analysis["analysis_id"],),
         )
-        return connection.execute(
+        new_analysis_id = connection.execute(
             """
             INSERT INTO analysis (
                 test_request_id, sample_id, run_id, attempt_number,
@@ -62,6 +65,14 @@ def start_new_analysis(
                 pipeline_version,
             ),
         ).lastrowid
+    logger.info(
+        "analysis %d (%s) supersedes analysis %d for test request %d",
+        new_analysis_id,
+        analysis_type,
+        current_analysis["analysis_id"],
+        test_request_id,
+    )
+    return new_analysis_id
 
 
 def set_analysis_run(
@@ -81,3 +92,4 @@ def set_analysis_run(
             """,
             (run_id, pipeline_version, analysis_id),
         )
+    logger.info("analysis %d: run_id=%s", analysis_id, run_id)

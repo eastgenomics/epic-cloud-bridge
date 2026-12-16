@@ -17,6 +17,7 @@ refused, because amended results (status C) are not supported yet.
 """
 
 import json
+import logging
 import sqlite3
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -36,6 +37,8 @@ from .result_message import (
     compose_result_message,
     new_control_id,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def find_redelivered_result(
@@ -86,6 +89,12 @@ def deanonymise(
         connection, analysis_id, cloud_result
     )
     if redelivered_result is not None:
+        logger.info(
+            "result redelivered for analysis %d: returning outgoing "
+            "message %d",
+            analysis_id,
+            redelivered_result["outgoing_message_id"],
+        )
         return redelivered_result
 
     order_message = get_incoming_message(

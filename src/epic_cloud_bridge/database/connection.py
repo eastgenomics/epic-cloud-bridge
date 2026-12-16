@@ -9,6 +9,7 @@ It holds patient identifiers and must stay on Trust storage.
         ...
 """
 
+import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -19,6 +20,8 @@ from .errors import SchemaVersionMismatch
 # Bump when schema.sql changes; opening a database with a different
 # version fails instead of silently using the wrong layout.
 SCHEMA_VERSION = 1
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -53,6 +56,7 @@ def create_or_check_schema(connection: sqlite3.Connection) -> None:
                 "database already has tables but no schema version; "
                 "it was not created by this code"
             )
+        logger.info("creating schema version %d", SCHEMA_VERSION)
         schema_sql = SCHEMA_PATH.read_text()
         # one transaction: either the whole schema and its version are
         # written, or nothing is

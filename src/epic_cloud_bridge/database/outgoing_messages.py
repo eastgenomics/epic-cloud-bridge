@@ -7,9 +7,12 @@ never deleted and what was sent never changes (triggers in schema.sql).
 """
 
 import json
+import logging
 import sqlite3
 
 from .connection import fetch_one
+
+logger = logging.getLogger(__name__)
 
 
 def record_outgoing_message(
@@ -26,7 +29,7 @@ def record_outgoing_message(
 ) -> int:
     """Store a message before sending it; returns outgoing_message_id."""
     with connection:
-        return connection.execute(
+        outgoing_message_id = connection.execute(
             """
             INSERT INTO outgoing_message (
                 control_id, message_type, test_request_id, analysis_id,
@@ -47,6 +50,14 @@ def record_outgoing_message(
                 json.dumps(message_json) if message_json else None,
             ),
         ).lastrowid
+    logger.info(
+        "outgoing message %d recorded: type=%s control_id=%s analysis=%s",
+        outgoing_message_id,
+        message_type,
+        control_id,
+        analysis_id,
+    )
+    return outgoing_message_id
 
 
 def record_delivery_attempt(
@@ -65,6 +76,12 @@ def record_delivery_attempt(
             """,
             (status, ack_code, outgoing_message_id),
         )
+    logger.info(
+        "outgoing message %d: delivery attempt status=%s ack=%s",
+        outgoing_message_id,
+        status,
+        ack_code,
+    )
 
 
 def get_outgoing_message(
