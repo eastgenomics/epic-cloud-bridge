@@ -1,0 +1,12 @@
+[project]
+name = "epic-cloud-bridge"
+version = "0.1.0"
+description = "Epic Cloud Bridge - Trust-side HL7 components"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
