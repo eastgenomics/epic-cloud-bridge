@@ -5,9 +5,12 @@ one match passes, no match or several matches raise. There is no
 best-match logic, by design.
 """
 
+import logging
 import sqlite3
 
 from .errors import AmbiguousOrder, OrderNotFound
+
+logger = logging.getLogger(__name__)
 
 CURRENT_ORDER_QUERY = """
     SELECT
@@ -68,4 +71,10 @@ def find_current_order(
             f"{len(matching_rows)} current orders for specimen "
             f"{specimen_number}, test {test_code}"
         )
+    logger.debug(
+        "specimen %s, test %s re-identified: analysis %d",
+        specimen_number,
+        test_code,
+        matching_rows[0]["analysis_id"],
+    )
     return dict(matching_rows[0])

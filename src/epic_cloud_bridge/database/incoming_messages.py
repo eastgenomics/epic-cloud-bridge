@@ -6,11 +6,14 @@ their content never changes (enforced by triggers in schema.sql).
 
 import hashlib
 import json
+import logging
 import sqlite3
 from datetime import datetime, timezone
 
 from ..hl7.parser import parse
 from .connection import fetch_one
+
+logger = logging.getLogger(__name__)
 
 
 def utc_now_text() -> str:
@@ -81,6 +84,13 @@ def record_incoming_message(
                 "duplicate" if duplicate_of_id else "received",
             ),
         )
+    logger.info(
+        "incoming message %d recorded: type=%s control_id=%s duplicate_of=%s",
+        insert_cursor.lastrowid,
+        message.get_value(header_segment, 9),
+        control_id,
+        duplicate_of_id,
+    )
     return get_incoming_message(connection, insert_cursor.lastrowid)
 
 
@@ -112,3 +122,9 @@ def set_incoming_message_outcome(
             """,
             (status, ack_code, incoming_message_id),
         )
+    logger.info(
+        "incoming message %d: status=%s ack=%s",
+        incoming_message_id,
+        status,
+        ack_code,
+    )

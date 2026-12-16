@@ -53,7 +53,9 @@ def test_init_db_creates_then_checks(tmp_path, capsys):
     assert main(["init-db", str(database_path)]) == 0
 
     assert database_path.is_file()
-    assert "created" in capsys.readouterr().err.splitlines()[0]
+    logged = capsys.readouterr().err
+    assert "database created" in logged
+    assert "database checked" in logged
 
 
 def test_init_db_refuses_a_file_that_is_not_an_epic_cloud_bridge_database(
@@ -102,8 +104,13 @@ def test_result_for_unknown_order_is_refused(database_path, tmp_path, capsys):
 def test_order_then_result_round_trip(
     database_path, order_file, tmp_path, capsys
 ):
-    assert main(["receive-order", str(database_path), str(order_file)]) == 0
-    outbound_json = capsys.readouterr().out.strip()
+    log_options = ["--log-level", "DEBUG"]
+    assert (
+        main(["receive-order", str(database_path), str(order_file)] + log_options)
+        == 0
+    )
+    receive_log = capsys.readouterr()
+    outbound_json = receive_log.out.strip()
     outbound_payload = json.loads(outbound_json)
     assert outbound_payload["specimen_id"] == "SP-26278R0001"
     for patient_identifier in PATIENT_IDENTIFIERS:
@@ -119,10 +126,17 @@ def test_order_then_result_round_trip(
             "--output",
             str(oru_path),
         ]
+        + log_options
     )
 
     assert exit_code == 0
-    printed = capsys.readouterr().out
+    deanonymise_log = capsys.readouterr()
+    printed = deanonymise_log.out
+    logged = receive_log.err + deanonymise_log.err
+    assert "order registered" in logged
+    assert "outgoing message" in logged
+    for patient_identifier in PATIENT_IDENTIFIERS:
+        assert patient_identifier not in logged  # even at DEBUG
     for patient_identifier in PATIENT_IDENTIFIERS:
         assert patient_identifier not in printed  # PID only goes to the file
     summary = json.loads(printed)
@@ -175,3 +189,38 @@ def test_deanonymise_does_not_overwrite_output(
     assert exit_code == EXIT_USAGE
     assert existing_path.read_text() == "keep me"
 
+
+def test_refusal_is_logged_to_the_log_file(database_path, tmp_path, capsys):
+    result_path = write_result(tmp_path)
+    log_path = tmp_path / "bridge.log"
+
+    exit_code = main(
+        [
+            "deanonymise",
+            str(database_path),
+            str(result_path),
+            "--log-file",
+            str(log_path),
+        ]
+    )
+
+    assert exit_code == EXIT_REFUSED
+    assert "ERROR epic_cloud_bridge.cli: refused (OrderNotFound)" in (
+        log_path.read_text()
+    )
+    assert capsys.readouterr().err == ""  # the file replaces stderr
+
+
+def test_log_level_hides_progress(tmp_path, capsys):
+    database_path = tmp_path / "results.sqlite"
+
+    assert main(["init-db", str(database_path), "--log-level", "WARNING"]) == 0
+
+    assert capsys.readouterr().err == ""
+
+
+def test_repeated_runs_do_not_log_twice(database_path, capsys):
+    main(["init-db", str(database_path)])
+    main(["init-db", str(database_path)])
+
+    assert capsys.readouterr().err.count("database checked") == 2

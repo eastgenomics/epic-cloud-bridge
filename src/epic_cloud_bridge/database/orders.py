@@ -5,6 +5,7 @@ order number updates the existing rows instead of adding new ones. The
 earlier message stays in incoming_message, so nothing is lost.
 """
 
+import logging
 import sqlite3
 
 from ..hl7.order_details import OrderDetails, extract_order_details
@@ -13,6 +14,8 @@ from .connection import fetch_one
 from .errors import PatientMismatch
 from .incoming_messages import get_incoming_message
 from .reidentification import find_current_order
+
+logger = logging.getLogger(__name__)
 
 
 def register_order(
@@ -41,9 +44,19 @@ def register_order(
             connection, test_request_id, sample_id
         )
 
-    return find_current_order(
+    current_order = find_current_order(
         connection, order_details.specimen_number, order_details.test_code
     )
+    logger.info(
+        "order registered from incoming message %d: patient=%d sample=%d "
+        "test_request=%d analysis=%d",
+        incoming_message_id,
+        current_order["patient_id"],
+        current_order["sample_id"],
+        current_order["test_request_id"],
+        current_order["analysis_id"],
+    )
+    return current_order
 
 
 def find_or_create_patient(

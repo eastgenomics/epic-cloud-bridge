@@ -16,6 +16,7 @@ HL7 segments used:
   NTE - notes and comments (test code, e.g. R134.1)
 """
 
+import logging
 from datetime import datetime, timezone
 
 from ..hl7.order_details import get_test_code
@@ -25,6 +26,8 @@ from .errors import UnsupportedMessage
 
 ACCEPTED_MESSAGE_TYPES = {("ORM", "O01"), ("OML", "O21")}
 ACCEPTED_ORDER_CONTROL_CODES = {"NW"}  # v1: new orders only
+
+logger = logging.getLogger(__name__)
 
 
 def pseudonymise(
@@ -67,6 +70,12 @@ def pseudonymise(
     }
     outbound_json = egress_guard(
         outbound_payload, get_identifying_values(message)
+    )
+
+    logger.info(
+        "order passed the egress guard: specimen %s, test %s",
+        specimen_id,
+        test_code,
     )
 
     field_separator = message.field_separator

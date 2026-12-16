@@ -15,10 +15,15 @@ to the file named with --output, which must stay on Trust storage.
 
 Exit codes: 0 done, 1 the message or result was refused, 2 bad usage
 (e.g. the database file does not exist).
+
+Progress and refusals are logged to stderr, or to --log-file. Logs hold
+row IDs, control IDs, specimen IDs and test codes only: never names,
+MRNs, dates of birth or message text.
 """
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -45,6 +50,11 @@ from .pseudonymiser import EgressRejected, UnsupportedMessage, pseudonymise
 
 EXIT_REFUSED = 1
 EXIT_USAGE = 2
+
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+logger = logging.getLogger(__name__)
 
 # Errors whose messages are written not to echo values from a message,
 # so they are safe to print.
@@ -94,7 +104,7 @@ def init_db(arguments: argparse.Namespace) -> None:
     with open_database(database_path):
         pass
     state = "checked" if already_existed else "created"
-    print(f"{state} {database_path}", file=sys.stderr)
+    logger.info("database %s %s", state, database_path)
 
 
 def receive_order(arguments: argparse.Namespace) -> None:
@@ -116,10 +126,10 @@ def receive_order(arguments: argparse.Namespace) -> None:
             set_incoming_message_outcome(
                 connection, incoming_message_id, "duplicate", "AA"
             )
-            print(
-                f"incoming message {incoming_message_id}: duplicate of "
-                f"{incoming_message['duplicate_of_id']}, nothing to send",
-                file=sys.stderr,
+            logger.warning(
+                "incoming message %d is a duplicate of %d: nothing to send",
+                incoming_message_id,
+                incoming_message["duplicate_of_id"],
             )
             return
 
@@ -135,7 +145,6 @@ def receive_order(arguments: argparse.Namespace) -> None:
             connection, incoming_message_id, "processed", "AA"
         )
 
-    print(f"incoming message {incoming_message_id}: processed", file=sys.stderr)
     print(outbound_json)
 
 
@@ -154,6 +163,11 @@ def deanonymise_result(arguments: argparse.Namespace) -> None:
     if output_path is not None:
         with output_path.open("x", newline="") as output_file:
             output_file.write(outgoing_message["raw_message"])
+        logger.info(
+            "outgoing message %d written to %s",
+            outgoing_message["outgoing_message_id"],
+            output_path,
+        )
 
     print(
         json.dumps(
@@ -174,10 +188,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    # every command works on the results database, given first
+    # every command works on the results database, given first, and
+    # takes the logging options
     database_parser = argparse.ArgumentParser(add_help=False)
     database_parser.add_argument(
         "database", help="results database file (holds PID: Trust storage only)"
+    )
+    database_parser.add_argument(
+        "--log-level",
+        choices=LOG_LEVELS,
+        default="INFO",
+        help="least important messages to log (default INFO)",
+    )
+    database_parser.add_argument(
+        "--log-file", help="append the log here instead of stderr"
     )
 
     init_db_parser = commands.add_parser(
@@ -215,20 +239,51 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def configure_logging(log_level: str, log_file: str | None) -> None:
+    """Send the epic_cloud_bridge loggers to stderr or a file.
+
+    Only the "epic_cloud_bridge" logger is configured, not the root
+    logger, so other libraries' logs are left alone. A handler from an
+    earlier call is replaced, so calling main() repeatedly (as the tests
+    do) does not log each line twice.
+    """
+    package_logger = logging.getLogger("epic_cloud_bridge")
+    for old_handler in list(package_logger.handlers):
+        if getattr(old_handler, "added_by_cli", False):
+            package_logger.removeHandler(old_handler)
+            old_handler.close()
+
+    if log_file:
+        handler: logging.Handler = logging.FileHandler(log_file)
+    else:
+        handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    handler.added_by_cli = True  # type: ignore[attr-defined]
+    package_logger.addHandler(handler)
+    package_logger.setLevel(log_level)
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
+    configure_logging(arguments.log_level, arguments.log_file)
+    logger.debug("epic-cloud-bridge %s", arguments.command)
     try:
         arguments.handler(arguments)
     except UsageError as usage_error:
-        print(f"epic-cloud-bridge: {usage_error}", file=sys.stderr)
+        logger.error("%s", usage_error)
         return EXIT_USAGE
     except REFUSAL_ERRORS as refusal:
-        print(
-            f"epic-cloud-bridge: refused ({type(refusal).__name__}): {refusal}",
-            file=sys.stderr,
-        )
+        logger.error("refused (%s): %s", type(refusal).__name__, refusal)
         return EXIT_REFUSED
+    except Exception as unexpected_error:
+        # name the error type only: its message may quote message values
+        logger.critical(
+            "stopped by an unexpected %s; traceback follows on stderr",
+            type(unexpected_error).__name__,
+        )
+        raise
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

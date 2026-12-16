@@ -125,7 +125,21 @@ epic-cloud-bridge deanonymise results.sqlite result.json --output result.hl7
   the `--output` file, which is never overwritten and must stay on Trust
   storage.
 - Exit code 0 is done, 1 means the order or result was refused (the
-  reason is printed), 2 is a usage error.
+  reason is logged), 2 is a usage error.
+- Progress and refusals are logged to stderr. `--log-file bridge.log`
+  appends them to a file instead, and `--log-level DEBUG` (or
+  `WARNING`, `ERROR`) changes how much is logged; the default is `INFO`.
+
+### Logging
+
+Every module logs to `logging.getLogger(__name__)`, under the
+`epic_cloud_bridge` logger. The package sets no handlers itself: the
+`epic-cloud-bridge` command sets them, and a future listener or poller
+should do the same at start-up.
+
+Log lines hold row IDs, control IDs, specimen IDs, test codes and run
+IDs, and never names, MRNs, dates of birth or message text, so log
+files need no more protection than the outbound JSON.
 
 ## Using the components
 
@@ -240,4 +254,6 @@ Only the `hl7` package knows these positions.
   reads clearly to people new to HL7. Put the HL7 code in a comment.
 - Add tests next to the module you change, under the matching `tests/`
   folder.
-- Error messages must not echo values from a message: they may be PID.
+- Error messages and log lines must not echo values from a message:
+  they may be PID. Log row IDs instead, with `%s` arguments rather than
+  f-strings.
