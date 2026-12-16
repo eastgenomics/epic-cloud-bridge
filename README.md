@@ -102,6 +102,31 @@ pytest tests/test_end_to_end.py # one order through every step
 No database server is needed: each test gets a fresh SQLite file in a
 temporary directory.
 
+## Command line
+
+Installing the package adds an `epic-cloud-bridge` command that runs
+the steps below without writing Python:
+
+```bash
+# create the database, or check an existing one
+epic-cloud-bridge init-db results.sqlite
+
+# store, pseudonymise and register an order; prints the outbound JSON
+epic-cloud-bridge receive-order results.sqlite order.hl7
+
+# turn a released result into a pending ORU^R01
+epic-cloud-bridge deanonymise results.sqlite result.json --output result.hl7
+```
+
+- `receive-order` and `deanonymise` refuse a database file that doesn't
+  exist (run `init-db` first), so a typo can't create an empty one.
+- Pass `-` instead of a file name to read from standard input.
+- Nothing printed holds PID. The ORU^R01 does, so it is only written to
+  the `--output` file, which is never overwritten and must stay on Trust
+  storage.
+- Exit code 0 is done, 1 means the order or result was refused (the
+  reason is printed), 2 is a usage error.
+
 ## Using the components
 
 Every database function takes an open connection as its first argument
@@ -167,6 +192,7 @@ already recorded, so a redelivery from the queue is harmless.
 
 ```
 src/epic_cloud_bridge/
+  cli.py           the epic-cloud-bridge command
   hl7/             parser.py         split messages, unescape values
                    order_details.py  Epic order fields by HL7 position
   pseudonymiser/   pseudonymise.py   accept an order, build outbound JSON
